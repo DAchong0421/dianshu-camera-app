@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#142924">
+  <meta name="apple-mobile-web-app-title" content="点数相机">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <title>钢材点数相机</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header>
+    <div class="wrap header-row">
+      <div class="brand">
+        <span aria-hidden="true" class="mark"><i></i><i></i><i></i><i></i></span>
+        <div>
+          <h1>钢材点数相机</h1>
+          <small>钢筋 · 圆钢 · 钢管 · 方钢端面点数</small>
+        </div>
+      </div>
+      <div class="status-pill" id="network-pill" aria-live="polite">
+        <span class="dot"></span>
+        <span id="network-text">离线就绪</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="install-tip" id="install-tip" hidden>
+    <span id="install-tip-text">📲 <strong>装成手机独立 App：</strong>在 Safari 点击底部「分享」→「添加到主屏幕」，现场断网也能离线点数。</span>
+    <div class="install-tip-actions">
+      <button type="button" class="install-btn" id="btn-install-pwa" hidden>立即安装</button>
+      <button type="button" class="close-tip" id="close-tip" aria-label="关闭提示">×</button>
+    </div>
+  </div>
+
+  <nav class="nav" aria-label="功能导航">
+    <button type="button" data-page="count" aria-current="page" aria-controls="page-count">拍照点数</button>
+    <button type="button" data-page="history" aria-controls="page-history">
+      点数记录 <span class="badge" id="history-badge">0</span>
+    </button>
+    <button type="button" data-page="settings" aria-controls="page-settings">识别设置</button>
+  </nav>
+
+  <!-- Hidden file inputs for native camera and photo gallery -->
+  <input type="file" id="input-camera" accept="image/*" capture="environment" hidden>
+  <input type="file" id="input-gallery" accept="image/*" hidden>
+
+  <main class="wrap">
+    <!-- TAB 1: COUNTING WORKSPACE -->
+    <section id="page-count" aria-label="拍照点数工作区">
+      <div class="workspace-layout">
+        <!-- Left: Interactive Canvas Stage -->
+        <div class="stage-card">
+          <div class="stage-top">
+            <div class="capture-bar">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-live-camera">📷 实时拍照</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-native-camera">📱 系统相机</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-pick-photo">🖼️ 相册选图</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-load-demo">✨ 加载钢材示例图</button>
+          </div>
+
+          <div class="stage-viewport" id="stage-viewport">
+            <canvas id="count-canvas" aria-label="钢材点数标注画布"></canvas>
+
+            <div class="stage-empty" id="stage-empty">
+              <div class="empty-icon" aria-hidden="true">🎯</div>
+              <h2>拍一张钢材端面照片开始点数</h2>
+              <p>建议正对钢筋、钢管或方钢端面拍摄，拍完可一键离线自动识别，也支持 AI 大模型高精度点数与手动放大补点。</p>
+              <div class="empty-actions">
+                <button type="button" class="btn btn-primary" id="empty-btn-camera">📷 立即拍照</button>
+                <button type="button" class="btn btn-ghost-dark" id="empty-btn-gallery">🖼️ 从相册选择</button>
+                <button type="button" class="btn btn-ghost-dark" id="empty-btn-demo">✨ 用示例图体验</button>
+              </div>
+            </div>
+
+            <div class="hud-count" id="hud-count" hidden>
+              <strong id="hud-count-num">0</strong>
+              <span>支</span>
+            </div>
+
+            <div class="hud-zoom" id="hud-zoom" hidden>
+              <button type="button" id="btn-zoom-out" title="缩小" aria-label="缩小">−</button>
+              <button type="button" id="btn-zoom-reset" title="重置视角">100%</button>
+              <button type="button" id="btn-zoom-in" title="放大" aria-label="放大">+</button>
+            </div>
+
+            <div class="hud-hint" id="hud-hint" hidden>
+              点击空处加点 · 点击已有圆点删点 · 双指捏合或滚轮缩放
+            </div>
+
+            <div class="stage-loading" id="stage-loading" hidden>
+              <div class="spinner" aria-hidden="true"></div>
+              <div id="loading-text">正在识别钢材端面…</div>
+            </div>
+          </div>
+
+          <div class="canvas-toolbar">
+            <div class="segmented" role="group" aria-label="标注模式">
+              <button type="button" class="active" data-tool="smart">智能点选</button>
+              <button type="button" data-tool="add">仅加点</button>
+              <button type="button" data-tool="remove">仅删点</button>
+              <button type="button" data-tool="roi">框选识别区</button>
+            </div>
+            <div class="edit-tools">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-roi" hidden>清除选区</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-undo" disabled>撤销</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-redo" disabled>重做</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-clear-points" disabled>清空标点</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Count Result & Controls -->
+        <div class="stack">
+          <div class="result-card">
+            <div class="result-top">
+              <div>
+                <div class="result-label">当前计数结果</div>
+                <div>
+                  <span class="result-value" id="total-count">0</span>
+                  <span class="result-unit">支</span>
+                </div>
+              </div>
+              <div class="result-meta">
+                <div id="engine-badge">等待导入图片</div>
+                <div id="roi-badge">识别范围：全图</div>
+              </div>
+            </div>
+            <div class="result-actions">
+              <button type="button" class="btn btn-accent" id="btn-save-record" disabled>💾 保存记录</button>
+              <button type="button" class="btn btn-ghost-dark" id="btn-export-image" disabled>📥 导出标注图</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>
+              <span>自动识别点数</span>
+              <small style="color: var(--muted); font-weight: 500; font-size: 0.78rem;">支持框选局部</small>
+            </h3>
+            <div class="pills" role="group" aria-label="钢材端面类型">
+              <button type="button" class="pill active" data-steel="rebar">螺纹 / 圆钢</button>
+              <button type="button" class="pill" data-steel="pipe">空心钢管</button>
+              <button type="button" class="pill" data-steel="square">方钢 / 混合</button>
+            </div>
+
+            <div class="detect-actions">
+              <button type="button" class="btn btn-primary" id="btn-detect-offline" disabled>⚡ 离线识别</button>
+              <button type="button" class="btn btn-secondary" id="btn-detect-ai" disabled>✨ AI 精准点数</button>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="slider-sensitivity">离线识别灵敏度（高=抓得更全）</label>
+                <output id="out-sensitivity">58</output>
+              </div>
+              <input type="range" id="slider-sensitivity" min="15" max="95" value="58">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="slider-size">端面尺寸估计（0 = 自动估计）</label>
+                <output id="out-size">自动</output>
+              </div>
+              <input type="range" id="slider-size" min="0" max="60" value="0">
+            </div>
+            <p class="hint">若离线漏点或误点，可先用「框选识别区」框住钢材捆，再微调灵敏度；复杂逆光或极密钢捆建议使用「AI 高精度点数」。</p>
+          </div>
+
+          <div class="card">
+            <h3>标点样式与批号备注</h3>
+            <div class="style-row">
+              <div class="swatches" role="group" aria-label="标点颜色">
+                <button type="button" class="swatch active" data-color="#ff5e2b" style="background:#ff5e2b" title="高亮橙红"></button>
+                <button type="button" class="swatch" data-color="#ffd60a" style="background:#ffd60a" title="警示亮黄"></button>
+                <button type="button" class="swatch" data-color="#00e5ff" style="background:#00e5ff" title="荧光青"></button>
+                <button type="button" class="swatch" data-color="#2ee686" style="background:#2ee686" title="翡翠绿"></button>
+              </div>
+              <label class="toggle">
+                <input type="checkbox" id="chk-show-numbers" checked>
+                显示序号
+              </label>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="slider-marker-size">标点大小</label>
+                <output id="out-marker-size">中</output>
+              </div>
+              <input type="range" id="slider-marker-size" min="6" max="24" value="12">
+            </div>
+
+            <div class="grid-2" style="margin-top: 12px;">
+              <label class="field" style="margin-top: 0;">
+                <span class="label">规格 / 材质</span>
+                <input type="text" id="input-spec" placeholder="如 HRB400 Φ20">
+              </label>
+              <label class="field" style="margin-top: 0;">
+                <span class="label">炉批号 / 捆号</span>
+                <input type="text" id="input-batch" placeholder="如 A区-03捆">
+              </label>
+            </div>
+            <label class="field">
+              <span class="label">备注（会同步印在导出水印中）</span>
+              <input type="text" id="input-note" placeholder="如 东门货车卸货清点">
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: HISTORY -->
+    <section id="page-history" hidden aria-label="历史点数记录">
+      <div class="section-head">
+        <h2>点数记录</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-summary">📋 复制今日汇总</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-clear-history">清空记录</button>
+        </div>
+      </div>
+
+      <div class="history-controls">
+        <input type="search" id="history-search" placeholder="按规格、批号、备注或日期搜索…">
+      </div>
+
+      <div class="history-grid" id="history-list"></div>
+      <div class="card" id="history-empty" hidden>
+        <p class="hint" style="margin:0; text-align:center; padding: 18px 0;">暂无点数记录。在「拍照点数」中完成计数后点击「保存记录」，照片与标点都会安全保存在本机离线数据库中。</p>
+      </div>
+    </section>
+
+    <!-- TAB 3: SETTINGS -->
+    <section id="page-settings" hidden aria-label="识别设置">
+      <div class="section-head">
+        <h2>识别与 AI 设置</h2>
+      </div>
+
+      <div class="settings-layout">
+        <div class="card">
+          <h3>AI 视觉大模型配置（可选）</h3>
+          <p class="hint" style="margin-top:0; margin-bottom:12px;">不配置也能完全离线使用本地识别和手动点选。若现场钢筋极密、光线复杂，填入视觉大模型 API Key 即可一键开启 AI 高精度点数。</p>
+
+          <div class="preset-chips">
+            <button type="button" class="chip" data-preset="gemini">Google Gemini</button>
+            <button type="button" class="chip" data-preset="dashscope">阿里云百炼 Qwen-VL</button>
+            <button type="button" class="chip" data-preset="siliconflow">硅基流动 Qwen2.5-VL</button>
+            <button type="button" class="chip" data-preset="openai">OpenAI 兼容</button>
+          </div>
+
+          <label class="field">
+            <span class="label">接口协议</span>
+            <select id="ai-provider">
+              <option value="gemini">Google Gemini 原生接口（推荐，浏览器直连免跨域）</option>
+              <option value="openai">OpenAI 兼容接口（百炼 / 硅基流动 / 豆包 / GPT）</option>
+            </select>
+          </label>
+
+          <label class="field" id="ai-baseurl-wrap">
+            <span class="label">API Base URL</span>
+            <input type="url" id="ai-base-url" placeholder="https://generativelanguage.googleapis.com">
+          </label>
+
+          <label class="field">
+            <span class="label">视觉模型名称</span>
+            <input type="text" id="ai-model" placeholder="gemini-3.8-flash">
+          </label>
+
+          <label class="field">
+            <span class="label">API Key</span>
+            <input type="password" id="ai-api-key" placeholder="粘贴你的 API Key" autocomplete="off">
+          </label>
+
+          <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="btn-save-ai">保存 AI 配置</button>
+            <button type="button" class="btn btn-secondary" id="btn-test-ai">测试连接</button>
+            <button type="button" class="btn btn-danger" id="btn-clear-ai">清除 Key</button>
+          </div>
+          <p class="hint" id="ai-test-status"></p>
+        </div>
+
+        <div class="stack">
+          <div class="card">
+            <h3>隐私与离线说明</h3>
+            <div class="info-box">
+              • <strong>100% 本地优先：</strong>所有照片、标点坐标、批号历史记录与 API Key 均仅存储在当前设备的浏览器本地（IndexedDB / localStorage），无后台服务器。<br>
+              • <strong>离线可用：</strong>首次打开后即自动缓存为离线 PWA，工地/仓库无网环境下可直接拍照、本地识别、手动补点、保存历史并导出带水印标注图。<br>
+              • <strong>手机安装：</strong>iPhone 用 Safari 打开 → 分享 → 添加到主屏幕；安卓 Chrome / Edge 点击顶部「立即安装」或菜单「添加到主屏幕」。
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>拍出高准确率照片的小技巧</h3>
+            <div class="info-box">
+              1. <strong>正对端面拍摄：</strong>镜头尽量垂直于钢筋/钢管截面，减少斜视角遮挡。<br>
+              2. <strong>善用「框选识别区」：</strong>如果背景里还有别的钢材垛或杂物，点一下「框选识别区」把目标钢捆框出来，再点识别，准确率可大幅提升。<br>
+              3. <strong>区分实心与空心：</strong>螺纹钢/圆钢选「螺纹钢/圆钢」；空心钢管/无缝管选「钢管/空心管」（优先抓中间暗孔，抗反光更稳）。<br>
+              4. <strong>放大核对：</strong>识别完双指放大检查边缘，轻点漏掉的端面补点，轻点多余圆点直接删掉。
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    钢材点数相机 · 离线 PWA 工具 · 数据仅保存在本机浏览器中
+  </footer>
+
+  <!-- Live Camera Modal -->
+  <div class="camera-modal" id="camera-modal" hidden role="dialog" aria-modal="true" aria-label="实时拍照取景">
+    <div class="camera-top">
+      <button type="button" class="btn btn-ghost-dark btn-sm" id="btn-camera-close">✕ 关闭</button>
+      <span style="font-weight:650; font-size:0.95rem;">对准钢材端面拍摄</span>
+      <button type="button" class="btn btn-ghost-dark btn-sm" id="btn-camera-torch" hidden>🔦 补光灯</button>
+    </div>
+    <div class="camera-view">
+      <video id="camera-video" autoplay playsinline muted></video>
+      <div class="camera-guide" aria-hidden="true">
+        <span>请尽量垂直正对钢筋 / 钢管截面</span>
+      </div>
+    </div>
+    <div class="camera-bottom">
+      <button type="button" class="btn btn-ghost-dark btn-sm" id="btn-camera-switch">🔄 切镜头</button>
+      <button type="button" class="shutter" id="btn-camera-shutter" aria-label="拍照"></button>
+      <button type="button" class="btn btn-ghost-dark btn-sm" id="btn-camera-fallback">📱 系统相机</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script defer src="./js/storage.js"></script>
+  <script defer src="./js/detector.js"></script>
+  <script defer src="./js/ai-vision.js"></script>
+  <script defer src="./js/canvas-editor.js"></script>
+  <script defer src="./js/app.js"></script>
+</body>
+</html>

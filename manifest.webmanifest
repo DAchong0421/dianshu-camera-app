@@ -1,0 +1,26 @@
+{
+  "name": "钢材点数相机",
+  "short_name": "点数相机",
+  "description": "钢筋、圆钢、钢管、方钢端面拍照点数工具，支持离线本地识别、可选 AI 大模型高精度点数、缩放微调、序号导出与历史记录。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#edf2ee",
+  "theme_color": "#142924",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

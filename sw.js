@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dianshu-camera-pwa-v4';
+const CACHE_NAME = 'dianshu-camera-pwa-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -7,8 +7,11 @@ const ASSETS = [
   './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png',
+  './demo-rebar-266.jpg',
+  './vendor/ort/ort.wasm.min.js',
   './js/storage.js',
   './js/detector.js',
+  './js/yolo-engine.js',
   './js/ai-vision.js',
   './js/canvas-editor.js',
   './js/app.js'

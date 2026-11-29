@@ -149,10 +149,39 @@
   }
 
   // ---- Detection Runners ----
-  function runOfflineDetection() {
+  async function runOfflineDetection() {
     if (!editor || !editor.image) return;
+
+    // For rebar / round steel, use the local offline YOLO11n neural network engine!
+    if (settings.steelType === 'rebar' && Dianshu.YoloEngine && Dianshu.YoloEngine.isAvailable()) {
+      setLoading(true, '正在启动本地 YOLO11n 钢筋识别…');
+      try {
+        const res = await Dianshu.YoloEngine.detectRebarYOLO(editor.image, {
+          sensitivity: settings.sensitivity,
+          roi: editor.roi,
+          denseMode: !!settings.denseMode,
+          onProgress: msg => setLoading(true, msg)
+        });
+        editor.setPoints(res.points, true);
+        const modeTag = settings.denseMode ? '超密分块' : '标准';
+        lastEngineLabel = `YOLO11n 离线 · ${modeTag} (${(res.elapsedMs / 1000).toFixed(1)}s)`;
+        updateWorkspaceButtons();
+        if (res.points.length === 0) {
+          showToast('未检测到螺纹钢端面，可尝试调高灵敏度或切换几何算法');
+        } else {
+          showToast(`YOLO 本地识别完成：共 ${res.points.length} 支（可放大微调补删）`);
+        }
+        return;
+      } catch (yoloErr) {
+        console.warn('YOLO offline failed, falling back to geometric CV:', yoloErr);
+        showToast(`YOLO 模型未就绪，已自动改用快速几何识别（${yoloErr.message}）`, 3200);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // Geometric offline CV (for hollow pipes, square steel, or fallback)
     setLoading(true, '正在进行离线端面识别…');
-    // Let spinner paint before synchronous CV compute
     setTimeout(() => {
       try {
         const res = Dianshu.Detector.detectOffline(editor.image, {
@@ -162,7 +191,7 @@
           roi: editor.roi
         });
         editor.setPoints(res.points, true);
-        lastEngineLabel = `离线识别 · ${STEEL_NAMES[settings.steelType]} (${res.elapsedMs}ms)`;
+        lastEngineLabel = `几何离线识别 · ${STEEL_NAMES[settings.steelType]} (${res.elapsedMs}ms)`;
         updateWorkspaceButtons();
         if (res.points.length === 0) {
           showToast('未检测到明显端面，请调高灵敏度或切换钢材类型');
@@ -478,6 +507,11 @@
     $('slider-marker-size').value = String(settings.markerSize);
     $('out-marker-size').textContent = settings.markerSize <= 9 ? '小' : (settings.markerSize >= 16 ? '大' : '中');
     $('chk-show-numbers').checked = !!settings.showNumbers;
+    if ($('chk-dense-mode')) $('chk-dense-mode').checked = !!settings.denseMode;
+    if ($('row-size-hint')) $('row-size-hint').hidden = settings.steelType === 'rebar';
+    if ($('btn-detect-offline')) {
+      $('btn-detect-offline').textContent = settings.steelType === 'rebar' ? '⚡ YOLO 离线识别' : '⚡ 离线识别';
+    }
 
     document.querySelectorAll('.pill[data-steel]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.steel === settings.steelType);
@@ -570,19 +604,28 @@
       e.target.value = '';
     });
 
-    // Demo steel image loader (alternates rebar 61 & pipe 37)
+    // Demo steel image loader (alternates real 266-bar construction-site rebar photo & 37-pipe sample)
     async function loadDemoImage() {
       const demoType = demoToggle % 2 === 0 ? 'rebar' : 'pipe';
       demoToggle++;
-      settings = Dianshu.Storage.saveSettings({ steelType: demoType, sizeHint: 0 });
+      settings = Dianshu.Storage.saveSettings({ steelType: demoType, sizeHint: 0, denseMode: false });
       syncSettingsUI();
-      const demo = Dianshu.Detector.generateDemoSteelImage(demoType);
-      await loadImageFromSource(demo.dataUrl, {
-        engineLabel: `示例图（实际 ${demo.groundTruth} 支）`,
-        spec: demoType === 'pipe' ? '无缝钢管 Φ48' : 'HRB400 螺纹钢 Φ20',
-        batch: demoType === 'pipe' ? 'B区-示例捆' : 'A区-示例捆',
-        note: '系统生成测试图'
-      });
+      if (demoType === 'rebar') {
+        await loadImageFromSource('./demo-rebar-266.jpg', {
+          engineLabel: '真实工地螺纹钢实拍（实际 266 支）',
+          spec: 'HRB400 螺纹钢实拍',
+          batch: '工地高密示范捆',
+          note: '实际人工标注 266 支'
+        });
+      } else {
+        const demo = Dianshu.Detector.generateDemoSteelImage('pipe');
+        await loadImageFromSource(demo.dataUrl, {
+          engineLabel: `空心钢管示例图（实际 ${demo.groundTruth} 支）`,
+          spec: '无缝钢管 Φ48',
+          batch: 'B区-示例捆',
+          note: '系统生成测试图'
+        });
+      }
       runOfflineDetection();
     }
     $('btn-load-demo').addEventListener('click', loadDemoImage);
@@ -646,6 +689,30 @@
     // Detection buttons
     $('btn-detect-offline').addEventListener('click', runOfflineDetection);
     $('btn-detect-ai').addEventListener('click', runAIDetection);
+
+    if ($('chk-dense-mode')) {
+      $('chk-dense-mode').addEventListener('change', e => {
+        settings = Dianshu.Storage.saveSettings({ denseMode: e.target.checked });
+      });
+    }
+
+    if ($('btn-preload-yolo')) {
+      $('btn-preload-yolo').addEventListener('click', async () => {
+        const btn = $('btn-preload-yolo');
+        const status = $('yolo-cache-status');
+        btn.disabled = true;
+        status.textContent = '正在下载并缓存模型（首次约 24MB）…';
+        try {
+          await Dianshu.YoloEngine.ensureSession(msg => { status.textContent = msg; });
+          status.textContent = '✅ 已缓存到本机，断网可秒开识别！';
+          showToast('离线 YOLO 钢筋模型已缓存完成');
+        } catch (err) {
+          status.textContent = `❌ 缓存失败：${err.message}`;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
 
     // Offline CV tuning sliders
     $('slider-sensitivity').addEventListener('input', e => {

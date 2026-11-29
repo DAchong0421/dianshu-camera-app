@@ -18,6 +18,7 @@
     showNumbers: true,
     markerSize: 12,
     steelType: 'rebar',
+    denseMode: false,
     sensitivity: 58,
     sizeHint: 0
   };

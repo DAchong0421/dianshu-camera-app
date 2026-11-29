@@ -151,26 +151,33 @@
             </div>
 
             <div class="detect-actions">
-              <button type="button" class="btn btn-primary" id="btn-detect-offline" disabled>⚡ 离线识别</button>
+              <button type="button" class="btn btn-primary" id="btn-detect-offline" disabled>⚡ YOLO 离线识别</button>
               <button type="button" class="btn btn-secondary" id="btn-detect-ai" disabled>✨ AI 精准点数</button>
+            </div>
+
+            <div class="style-row" style="margin-top: 10px;">
+              <label class="toggle">
+                <input type="checkbox" id="chk-dense-mode">
+                超密分块模式（单捆 280–325 支极细钢筋漏点时开启）
+              </label>
             </div>
 
             <div class="slider-row">
               <div class="slider-head">
-                <label for="slider-sensitivity">离线识别灵敏度（高=抓得更全）</label>
+                <label for="slider-sensitivity">识别灵敏度（高=抓得更全）</label>
                 <output id="out-sensitivity">58</output>
               </div>
               <input type="range" id="slider-sensitivity" min="15" max="95" value="58">
             </div>
 
-            <div class="slider-row">
+            <div class="slider-row" id="row-size-hint">
               <div class="slider-head">
-                <label for="slider-size">端面尺寸估计（0 = 自动估计）</label>
+                <label for="slider-size">几何端面尺寸（空心管/方钢用，0=自动）</label>
                 <output id="out-size">自动</output>
               </div>
               <input type="range" id="slider-size" min="0" max="60" value="0">
             </div>
-            <p class="hint">若离线漏点或误点，可先用「框选识别区」框住钢材捆，再微调灵敏度；复杂逆光或极密钢捆建议使用「AI 高精度点数」。</p>
+            <p class="hint">「螺纹 / 圆钢」默认由本机 <strong>YOLO11n 离线神经网络</strong> 识别（突破 300 支限制，断网可用）；如目标捆周围杂物多，先用「框选识别区」框住钢捆再识别效果更佳。</p>
           </div>
 
           <div class="card">
@@ -286,6 +293,18 @@
 
         <div class="stack">
           <div class="card">
+            <h3>离线 YOLO 神经网络模型</h3>
+            <div class="info-box">
+              • <strong>专用螺纹钢模型：</strong>内置基于真实工地密集螺纹钢数据集训练的 <code>YOLO11n</code> 本地模型，支持手机浏览器离线推理，单图最高可识别 <strong>800 支</strong>（轻松覆盖 325 支/捆）。<br>
+              • <strong>建议在 Wi-Fi 下提前下载缓存一次：</strong>缓存完成后，去无信号钢厂/工地也能直接秒开识别。
+            </div>
+            <div style="display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-preload-yolo">📥 预缓存离线 YOLO 模型</button>
+              <span class="hint" id="yolo-cache-status" style="margin:0;"></span>
+            </div>
+          </div>
+
+          <div class="card">
             <h3>隐私与离线说明</h3>
             <div class="info-box">
               • <strong>100% 本地优先：</strong>所有照片、标点坐标、批号历史记录与 API Key 均仅存储在当前设备的浏览器本地（IndexedDB / localStorage），无后台服务器。<br>
@@ -334,8 +353,10 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script defer src="./vendor/ort/ort.wasm.min.js"></script>
   <script defer src="./js/storage.js"></script>
   <script defer src="./js/detector.js"></script>
+  <script defer src="./js/yolo-engine.js"></script>
   <script defer src="./js/ai-vision.js"></script>
   <script defer src="./js/canvas-editor.js"></script>
   <script defer src="./js/app.js"></script>

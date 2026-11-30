@@ -152,11 +152,13 @@
   async function runOfflineDetection() {
     if (!editor || !editor.image) return;
 
-    // For rebar / round steel, use the local offline YOLO11n neural network engine!
+    // For rebar / round steel, use the selected local offline YOLO neural network model!
     if (settings.steelType === 'rebar' && Dianshu.YoloEngine && Dianshu.YoloEngine.isAvailable()) {
-      setLoading(true, '正在启动本地 YOLO11n 钢筋识别…');
+      const mInfo = Dianshu.YoloEngine.getModelInfo(settings.yoloModel);
+      setLoading(true, `正在启动 ${mInfo.shortName} 离线识别…`);
       try {
         const res = await Dianshu.YoloEngine.detectRebarYOLO(editor.image, {
+          modelId: settings.yoloModel,
           sensitivity: settings.sensitivity,
           roi: editor.roi,
           denseMode: !!settings.denseMode,
@@ -164,12 +166,12 @@
         });
         editor.setPoints(res.points, true);
         const modeTag = settings.denseMode ? '超密分块' : '标准';
-        lastEngineLabel = `YOLO11n 离线 · ${modeTag} (${(res.elapsedMs / 1000).toFixed(1)}s)`;
+        lastEngineLabel = `${res.modelInfo.shortName} 离线 · ${modeTag} (${(res.elapsedMs / 1000).toFixed(1)}s)`;
         updateWorkspaceButtons();
         if (res.points.length === 0) {
-          showToast('未检测到螺纹钢端面，可尝试调高灵敏度或切换几何算法');
+          showToast('未检测到螺纹钢端面，可尝试调高灵敏度或切换模型');
         } else {
-          showToast(`YOLO 本地识别完成：共 ${res.points.length} 支（可放大微调补删）`);
+          showToast(`${res.modelInfo.shortName} 识别完成：共 ${res.points.length} 支`);
         }
         return;
       } catch (yoloErr) {
@@ -509,8 +511,19 @@
     $('chk-show-numbers').checked = !!settings.showNumbers;
     if ($('chk-dense-mode')) $('chk-dense-mode').checked = !!settings.denseMode;
     if ($('row-size-hint')) $('row-size-hint').hidden = settings.steelType === 'rebar';
+    if ($('yolo-model-picker')) $('yolo-model-picker').hidden = settings.steelType !== 'rebar';
     if ($('btn-detect-offline')) {
-      $('btn-detect-offline').textContent = settings.steelType === 'rebar' ? '⚡ YOLO 离线识别' : '⚡ 离线识别';
+      const mInfo = Dianshu.YoloEngine ? Dianshu.YoloEngine.getModelInfo(settings.yoloModel) : null;
+      $('btn-detect-offline').textContent = (settings.steelType === 'rebar' && mInfo)
+        ? `⚡ ${mInfo.label} 识别`
+        : '⚡ 离线识别';
+    }
+    if (Dianshu.YoloEngine) {
+      const mInfo = Dianshu.YoloEngine.getModelInfo(settings.yoloModel);
+      if ($('yolo-model-desc')) $('yolo-model-desc').textContent = mInfo.desc;
+      document.querySelectorAll('.model-pill[data-yolo]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.yolo === mInfo.id);
+      });
     }
 
     document.querySelectorAll('.pill[data-steel]').forEach(btn => {
@@ -686,6 +699,21 @@
       });
     });
 
+    // Offline YOLO model selector pills (clicking switches model & immediately re-runs if image loaded)
+    document.querySelectorAll('.model-pill[data-yolo]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextModel = btn.dataset.yolo;
+        settings = Dianshu.Storage.saveSettings({ yoloModel: nextModel, steelType: 'rebar' });
+        syncSettingsUI();
+        if (editor && editor.image) {
+          runOfflineDetection();
+        } else {
+          const info = Dianshu.YoloEngine.getModelInfo(nextModel);
+          showToast(`已切换至 ${info.shortName}（${info.desc}）`);
+        }
+      });
+    });
+
     // Detection buttons
     $('btn-detect-offline').addEventListener('click', runOfflineDetection);
     $('btn-detect-ai').addEventListener('click', runAIDetection);
@@ -701,11 +729,11 @@
         const btn = $('btn-preload-yolo');
         const status = $('yolo-cache-status');
         btn.disabled = true;
-        status.textContent = '正在下载并缓存模型（首次约 24MB）…';
+        status.textContent = '正在依次离线缓存 3 套 YOLO 模型（总计约 70MB 含推理引擎）…';
         try {
-          await Dianshu.YoloEngine.ensureSession(msg => { status.textContent = msg; });
-          status.textContent = '✅ 已缓存到本机，断网可秒开识别！';
-          showToast('离线 YOLO 钢筋模型已缓存完成');
+          await Dianshu.YoloEngine.preloadAllModels(settings.yoloModel, msg => { status.textContent = msg; });
+          status.textContent = '✅ 全部 3 套模型已缓存到本机，断网可随时切换！';
+          showToast('全部 3 套离线 YOLO 模型已缓存完成');
         } catch (err) {
           status.textContent = `❌ 缓存失败：${err.message}`;
         } finally {

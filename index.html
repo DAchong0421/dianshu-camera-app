@@ -150,6 +150,28 @@
               <button type="button" class="pill" data-steel="square">方钢 / 混合</button>
             </div>
 
+            <div class="model-picker" id="yolo-model-picker">
+              <div class="model-picker-head">
+                <span>离线 YOLO 模型（按需点选）</span>
+                <small>切换自动释放内存</small>
+              </div>
+              <div class="model-pills" role="group" aria-label="选择离线 YOLO 模型">
+                <button type="button" class="model-pill" data-yolo="fast640">
+                  <strong>⚡ 极速 640</strong>
+                  <span>10MB · 秒出</span>
+                </button>
+                <button type="button" class="model-pill active" data-yolo="hd960">
+                  <strong>🎯 高密 960</strong>
+                  <span>10MB · 325支</span>
+                </button>
+                <button type="button" class="model-pill" data-yolo="accS">
+                  <strong>🛡️ 高精 11s</strong>
+                  <span>36MB · 抗锈</span>
+                </button>
+              </div>
+              <p class="model-desc" id="yolo-model-desc">专攻 250–325 支极细螺纹钢，像素 2.25×</p>
+            </div>
+
             <div class="detect-actions">
               <button type="button" class="btn btn-primary" id="btn-detect-offline" disabled>⚡ YOLO 离线识别</button>
               <button type="button" class="btn btn-secondary" id="btn-detect-ai" disabled>✨ AI 精准点数</button>
@@ -293,13 +315,15 @@
 
         <div class="stack">
           <div class="card">
-            <h3>离线 YOLO 神经网络模型</h3>
+            <h3>离线 YOLO 三模型管理</h3>
             <div class="info-box">
-              • <strong>专用螺纹钢模型：</strong>内置基于真实工地密集螺纹钢数据集训练的 <code>YOLO11n</code> 本地模型，支持手机浏览器离线推理，单图最高可识别 <strong>800 支</strong>（轻松覆盖 325 支/捆）。<br>
-              • <strong>建议在 Wi-Fi 下提前下载缓存一次：</strong>缓存完成后，去无信号钢厂/工地也能直接秒开识别。
+              • <strong>极速 640（10 MB）：</strong>日常 20–220 支，不到 1 秒出结果。<br>
+              • <strong>高密 960（10 MB）：</strong>960px 高清输入，专攻 250–325 支极细螺纹钢。<br>
+              • <strong>高精 11s（36 MB）：</strong>更大网络容量，强抗生锈、暗光阴影与粘连。<br>
+              • <strong>内存安全：</strong>切换模型时自动释放旧模型内存，手机同时只占 1 个模型，不卡不闪退。
             </div>
             <div style="display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-preload-yolo">📥 预缓存离线 YOLO 模型</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-preload-yolo">📥 一键离线缓存全部 3 套模型</button>
               <span class="hint" id="yolo-cache-status" style="margin:0;"></span>
             </div>
           </div>

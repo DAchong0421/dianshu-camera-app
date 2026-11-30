@@ -18,6 +18,7 @@
     showNumbers: true,
     markerSize: 12,
     steelType: 'rebar',
+    yoloModel: 'hd960',
     denseMode: false,
     sensitivity: 58,
     sizeHint: 0

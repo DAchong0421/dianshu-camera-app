@@ -3,52 +3,156 @@
 
   const Dianshu = global.Dianshu = global.Dianshu || {};
 
-  const MODEL_URL = './models/rebar-yolo11n.onnx';
-  const INPUT_SIZE = 640;
+  const MODELS = {
+    fast640: {
+      id: 'fast640',
+      label: '极速 640',
+      shortName: 'YOLO11n-640',
+      url: './models/rebar-yolo11n.onnx',
+      inputSize: 640,
+      sizeLabel: '10 MB',
+      desc: '日常 20–220 支，不到 1 秒出结果'
+    },
+    hd960: {
+      id: 'hd960',
+      label: '高密 960',
+      shortName: 'YOLO11n-960',
+      url: './models/rebar-yolo11n-960.onnx',
+      inputSize: 960,
+      sizeLabel: '10 MB',
+      desc: '专攻 250–325 支极细螺纹钢，像素 2.25×'
+    },
+    accS: {
+      id: 'accS',
+      label: '高精 11s',
+      shortName: 'YOLO11s-640',
+      url: './models/rebar-yolo11s-640.onnx',
+      inputSize: 640,
+      sizeLabel: '36 MB',
+      desc: '参数量 3.6×，强抗生锈、暗光阴影与粘连'
+    }
+  };
+
+  const DEFAULT_MODEL_ID = 'hd960';
   const MAX_DETECTIONS = 800; // Explicitly > 325 bars (avoids default 300 cap)
 
-  let sessionPromise = null;
-  let sessionMeta = { inputName: 'images', outputName: 'output0', inputSize: INPUT_SIZE };
+  let activeModelId = null;
+  let activeSession = null;
+  let loadingPromise = null;
+  let sessionMeta = { inputName: 'images', outputName: 'output0', inputSize: 640 };
+  let ortConfigured = false;
 
   function isAvailable() {
     return typeof global.ort !== 'undefined';
   }
 
-  async function ensureSession(onProgress) {
+  function getModelInfo(modelId) {
+    return MODELS[modelId] || MODELS[DEFAULT_MODEL_ID];
+  }
+
+  function configureOrt() {
+    if (ortConfigured || !isAvailable()) return;
+    const ort = global.ort;
+    ort.env.wasm.wasmPaths = new URL('./vendor/ort/', global.location.href).href;
+    ort.env.wasm.numThreads = 1; // Works without COOP/COEP headers on GitHub Pages & iOS Safari
+    ort.env.wasm.simd = true;
+    ortConfigured = true;
+  }
+
+  async function releaseActiveSession() {
+    if (activeSession) {
+      try {
+        if (typeof activeSession.release === 'function') {
+          await activeSession.release();
+        }
+      } catch (_) {}
+      activeSession = null;
+      activeModelId = null;
+    }
+  }
+
+  async function ensureSession(modelId, onProgress) {
     if (!isAvailable()) {
       throw new Error('本地 ONNX 推理引擎未加载，请刷新页面重试');
     }
-    if (sessionPromise) return sessionPromise;
+    const info = getModelInfo(modelId);
 
-    sessionPromise = (async () => {
-      const ort = global.ort;
-      ort.env.wasm.wasmPaths = new URL('./vendor/ort/', global.location.href).href;
-      ort.env.wasm.numThreads = 1; // Works without COOP/COEP headers on GitHub Pages & iOS Safari
-      ort.env.wasm.simd = true;
+    if (activeSession && activeModelId === info.id) {
+      return { session: activeSession, info };
+    }
 
-      if (onProgress) onProgress('正在加载本地 YOLO 钢筋模型（首次约 10MB，之后离线秒开）…');
+    if (loadingPromise) {
+      await loadingPromise.catch(() => {});
+      if (activeSession && activeModelId === info.id) {
+        return { session: activeSession, info };
+      }
+    }
 
-      const resp = await fetch(MODEL_URL);
+    loadingPromise = (async () => {
+      configureOrt();
+
+      // Release previous model from RAM first so mobile browsers only ever hold 1 model in memory
+      if (activeSession && activeModelId !== info.id) {
+        if (onProgress) onProgress(`正在切换至 ${info.shortName}（释放旧模型内存）…`);
+        await releaseActiveSession();
+      }
+
+      if (onProgress) {
+        onProgress(`正在加载 ${info.shortName}（${info.sizeLabel}，首次下载后永久离线缓存）…`);
+      }
+
+      const resp = await fetch(info.url);
       if (!resp.ok) {
-        throw new Error(`无法加载本地钢筋模型 (${resp.status})`);
+        throw new Error(`无法加载模型 ${info.shortName} (${resp.status})`);
       }
       const buffer = await resp.arrayBuffer();
 
-      if (onProgress) onProgress('正在初始化神经网络引擎…');
-      const session = await ort.InferenceSession.create(buffer, {
+      if (onProgress) onProgress(`正在初始化 ${info.shortName} 神经网络…`);
+      const session = await global.ort.InferenceSession.create(buffer, {
         executionProviders: ['wasm'],
         graphOptimizationLevel: 'all'
       });
 
-      sessionMeta.inputName = session.inputNames[0] || 'images';
-      sessionMeta.outputName = session.outputNames[0] || 'output0';
-      return session;
-    })().catch(err => {
-      sessionPromise = null;
-      throw err;
-    });
+      activeSession = session;
+      activeModelId = info.id;
+      sessionMeta = {
+        inputName: session.inputNames[0] || 'images',
+        outputName: session.outputNames[0] || 'output0',
+        inputSize: info.inputSize
+      };
+      return { session, info };
+    })();
 
-    return sessionPromise;
+    try {
+      return await loadingPromise;
+    } finally {
+      loadingPromise = null;
+    }
+  }
+
+  /**
+   * Pre-download all ONNX models + WASM engine into browser Cache Storage for offline use,
+   * without holding multiple models in RAM simultaneously.
+   */
+  async function preloadAllModels(selectedModelId, onProgress) {
+    const ids = Object.keys(MODELS);
+    // Warm up the currently selected model first (also caches ort-wasm-simd-threaded.wasm)
+    const primary = getModelInfo(selectedModelId).id;
+    await ensureSession(primary, onProgress);
+
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (id === primary) continue;
+      const info = MODELS[id];
+      if (onProgress) {
+        onProgress(`正在离线缓存 ${info.shortName}（${info.sizeLabel}，${i + 1}/${ids.length}）…`);
+      }
+      const resp = await fetch(info.url);
+      if (!resp.ok) throw new Error(`下载 ${info.shortName} 失败 (${resp.status})`);
+      // Drain body so Service Worker cache.put() completes cleanly
+      await resp.arrayBuffer();
+    }
+    return ids.length;
   }
 
   function letterboxToTensor(image, cropBox, size) {
@@ -57,7 +161,6 @@
     c.height = size;
     const ctx = c.getContext('2d', { willReadFrequently: true });
 
-    // Standard YOLO letterbox gray padding (114, 114, 114)
     ctx.fillStyle = 'rgb(114, 114, 114)';
     ctx.fillRect(0, 0, size, size);
 
@@ -92,11 +195,10 @@
 
   function parseYoloOutput(outputTensor, cropBox, scale, padX, padY, confThresh) {
     const data = outputTensor.data;
-    const dims = outputTensor.dims; // Usually [1, 5, 8400] for single-class YOLOv8/11
+    const dims = outputTensor.dims;
     const boxes = [];
 
     if (dims.length === 3 && dims[1] <= 12 && dims[2] > dims[1]) {
-      // Layout: [1, C, N] where C = 4 + numClasses
       const C = dims[1];
       const N = dims[2];
       const numClasses = C - 4;
@@ -131,7 +233,6 @@
         });
       }
     } else if (dims.length === 3 && dims[2] <= 12) {
-      // Layout: [1, N, C]
       const N = dims[1];
       const C = dims[2];
       const numClasses = C - 4;
@@ -190,10 +291,9 @@
           dup = true;
           break;
         }
-        // Also merge near-identical centers across tile overlap seams
         const minSide = Math.min(box.w, box.h, k.w, k.h);
         const dist = Math.hypot(box.cx - k.cx, box.cy - k.cy);
-        if (dist < minSide * 0.48) {
+        if (dist < minSide * 0.46) {
           dup = true;
           break;
         }
@@ -206,7 +306,7 @@
     return kept;
   }
 
-  function buildOverlappingTiles(roi, gridN = 2, overlap = 0.18) {
+  function buildOverlappingTiles(roi, gridN = 2, overlap = 0.2) {
     const tiles = [];
     const tileW = roi.w / (gridN - (gridN - 1) * overlap);
     const tileH = roi.h / (gridN - (gridN - 1) * overlap);
@@ -241,23 +341,16 @@
     return nmsBoxes(boxes, 0.45, MAX_DETECTIONS);
   }
 
-  /**
-   * Run local offline YOLO rebar detection in browser via ONNX Runtime Web.
-   * @param {HTMLImageElement|HTMLCanvasElement} image
-   * @param {Object} options { sensitivity: 15..95, roi: {x,y,w,h}|null, denseMode: boolean, onProgress: fn }
-   */
   async function detectRebarYOLO(image, options) {
     const t0 = performance.now();
     const opts = options || {};
     const sensitivity = Math.max(15, Math.min(95, Number(opts.sensitivity ?? 58)));
     const denseMode = !!opts.denseMode;
+    const modelId = opts.modelId || DEFAULT_MODEL_ID;
     const onProgress = opts.onProgress;
 
-    // Map sensitivity (15..95) -> YOLO confidence threshold (0.57 down to 0.10)
-    // Default sensitivity 58 => 0.30 (empirically optimal: 98.99% accuracy, MAE 1.33 on 36 site photos)
     const confThresh = Math.max(0.10, Math.min(0.60, 0.57 - ((sensitivity - 15) / 80) * 0.50));
-
-    const session = await ensureSession(onProgress);
+    const { session, info } = await ensureSession(modelId, onProgress);
 
     const imgW = image.naturalWidth || image.width;
     const imgH = image.naturalHeight || image.height;
@@ -273,19 +366,16 @@
     let allBoxes = [];
 
     if (!denseMode) {
-      if (onProgress) onProgress('YOLO 本地神经网络识别中…');
+      if (onProgress) onProgress(`${info.shortName} 本地识别中…`);
       await new Promise(r => setTimeout(r, 10));
       allBoxes = await runSingleCrop(session, image, roi, confThresh);
     } else {
-      // 2x2 overlapping tiles for 150-350+ ultra-dense rebar bundles
       const tiles = buildOverlappingTiles(roi, 2, 0.2);
       for (let i = 0; i < tiles.length; i++) {
-        if (onProgress) onProgress(`YOLO 超密分块识别 ${i + 1}/${tiles.length}…`);
+        if (onProgress) onProgress(`${info.shortName} 超密分块识别 ${i + 1}/${tiles.length}…`);
         await new Promise(r => setTimeout(r, 10));
         const tile = tiles[i];
         const tileBoxes = await runSingleCrop(session, image, tile, confThresh);
-
-        // Trim heavily truncated half-bars right on internal tile seams (neighbor tile sees them whole)
         const marginX = tile.w * 0.012;
         const marginY = tile.h * 0.012;
         for (const b of tileBoxes) {
@@ -294,7 +384,7 @@
           const onInternalTop = tile.gy > 0 && b.y1 < tile.y + marginY;
           const onInternalBottom = tile.gy < tile.gridN - 1 && b.y2 > tile.y + tile.h - marginY;
           if (onInternalLeft || onInternalRight || onInternalTop || onInternalBottom) {
-            b.conf *= 0.72; // Prefer complete box from adjacent overlapping tile during NMS
+            b.conf *= 0.72;
           }
           allBoxes.push(b);
         }
@@ -302,7 +392,6 @@
       allBoxes = nmsBoxes(allBoxes, 0.42, MAX_DETECTIONS);
     }
 
-    // Clamp to ROI bounds
     allBoxes = allBoxes.filter(b =>
       b.cx >= roi.x && b.cx <= roi.x + roi.w && b.cy >= roi.y && b.cy <= roi.y + roi.h
     );
@@ -319,15 +408,20 @@
     return {
       points,
       boxes: allBoxes,
+      modelInfo: info,
       confThresh: Number(confThresh.toFixed(2)),
       elapsedMs: Math.round(performance.now() - t0)
     };
   }
 
   Dianshu.YoloEngine = {
-    MODEL_URL,
+    MODELS,
+    DEFAULT_MODEL_ID,
     isAvailable,
+    getModelInfo,
     ensureSession,
+    releaseActiveSession,
+    preloadAllModels,
     detectRebarYOLO
   };
 })(window);

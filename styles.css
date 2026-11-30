@@ -661,6 +661,75 @@ main {
   color: #144734;
 }
 
+.model-picker {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 11px;
+  background: #f5f9f6;
+  border: 1px solid #d5e4da;
+}
+
+.model-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.model-picker-head small {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.model-pills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.model-pill {
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid #cbd9d0;
+  background: #ffffff;
+  color: var(--ink);
+  text-align: center;
+  line-height: 1.25;
+}
+
+.model-pill strong {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.model-pill span {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.model-pill.active {
+  background: var(--deep);
+  border-color: var(--deep);
+  color: #ffffff;
+}
+
+.model-pill.active span {
+  color: #a9dbc0;
+}
+
+.model-desc {
+  margin: 7px 0 0;
+  font-size: 0.77rem;
+  color: var(--muted);
+}
+
 .detect-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

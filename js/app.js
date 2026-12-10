@@ -791,6 +791,41 @@
     // History interactions
     $('history-search').addEventListener('input', refreshHistory);
     $('btn-copy-summary').addEventListener('click', copyTodaySummary);
+    if ($('btn-export-dataset')) {
+      $('btn-export-dataset').addEventListener('click', async () => {
+        const list = await refreshHistoryBadge();
+        if (!list.length) {
+          showToast('暂无保存的历史记录可导出');
+          return;
+        }
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          count: list.length,
+          records: list.map(r => ({
+            id: r.id,
+            createdAt: r.createdAt,
+            steelType: r.steelType,
+            spec: r.spec,
+            batch: r.batch,
+            note: r.note,
+            count: r.count,
+            points: r.points,
+            roi: r.roi,
+            imageDataUrl: r.imageDataUrl || r.thumbnail
+          }))
+        };
+        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `钢材留底样本_${list.length}张_${formatDateKey(Date.now())}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast(`已导出 ${list.length} 张留底样本（含图片与标点坐标）`);
+      });
+    }
     $('btn-clear-history').addEventListener('click', async () => {
       if (!historyCache.length) return;
       if (confirm(`确定清空全部 ${historyCache.length} 条本地点数记录吗？清空后无法恢复。`)) {

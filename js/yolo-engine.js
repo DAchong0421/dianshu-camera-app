@@ -4,37 +4,44 @@
   const Dianshu = global.Dianshu = global.Dianshu || {};
 
   const MODELS = {
-    fast640: {
-      id: 'fast640',
-      label: '极速 640',
-      shortName: 'YOLO11n-640',
-      url: './models/rebar-yolo11n.onnx',
+    fast26n: {
+      id: 'fast26n',
+      label: '极速 26n',
+      shortName: 'YOLO26n-640',
+      url: './models/rebar-yolo26n-640.onnx',
       inputSize: 640,
-      sizeLabel: '10 MB',
-      desc: '日常 20–220 支，不到 1 秒出结果'
+      sizeLabel: '9.4 MB',
+      desc: '新一代 YOLO26 极速全规格（Φ10–Φ28mm，不到 1 秒）'
     },
-    hd960: {
-      id: 'hd960',
+    hd26n960: {
+      id: 'hd26n960',
       label: '高密 960',
-      shortName: 'YOLO11n-960',
-      url: './models/rebar-yolo11n-960.onnx',
+      shortName: 'YOLO26n-960',
+      url: './models/rebar-yolo26n-960.onnx',
       inputSize: 960,
-      sizeLabel: '10 MB',
-      desc: '专攻 250–325 支极细螺纹钢，像素 2.25×'
+      sizeLabel: '9.6 MB',
+      desc: '960px 高清全规格（专攻 250–400 支 Φ10/Φ12 细钢筋）'
     },
-    accS: {
-      id: 'accS',
-      label: '高精 11s',
-      shortName: 'YOLO11s-640',
-      url: './models/rebar-yolo11s-640.onnx',
+    flagship26s: {
+      id: 'flagship26s',
+      label: '旗舰 26s',
+      shortName: 'YOLO26s-640',
+      url: './models/rebar-yolo26s-640.onnx',
       inputSize: 640,
       sizeLabel: '36 MB',
-      desc: '参数量 3.6×，强抗生锈、暗光阴影与粘连'
+      desc: '高容量旗舰版，强抗生锈、厂房暗光与复杂背景干扰'
     }
   };
 
-  const DEFAULT_MODEL_ID = 'hd960';
-  const MAX_DETECTIONS = 800; // Explicitly > 325 bars (avoids default 300 cap)
+  // Seamless migration from V1 YOLO11 model keys saved in localStorage
+  const LEGACY_MAP = {
+    fast640: 'fast26n',
+    hd960: 'hd26n960',
+    accS: 'flagship26s'
+  };
+
+  const DEFAULT_MODEL_ID = 'hd26n960';
+  const MAX_DETECTIONS = 800; // Easily handles 325-402+ dense rebar bundles
 
   let activeModelId = null;
   let activeSession = null;
@@ -46,8 +53,14 @@
     return typeof global.ort !== 'undefined';
   }
 
+  function normalizeModelId(modelId) {
+    if (MODELS[modelId]) return modelId;
+    if (LEGACY_MAP[modelId]) return LEGACY_MAP[modelId];
+    return DEFAULT_MODEL_ID;
+  }
+
   function getModelInfo(modelId) {
-    return MODELS[modelId] || MODELS[DEFAULT_MODEL_ID];
+    return MODELS[normalizeModelId(modelId)];
   }
 
   function configureOrt() {
@@ -91,7 +104,6 @@
     loadingPromise = (async () => {
       configureOrt();
 
-      // Release previous model from RAM first so mobile browsers only ever hold 1 model in memory
       if (activeSession && activeModelId !== info.id) {
         if (onProgress) onProgress(`正在切换至 ${info.shortName}（释放旧模型内存）…`);
         await releaseActiveSession();
@@ -130,13 +142,8 @@
     }
   }
 
-  /**
-   * Pre-download all ONNX models + WASM engine into browser Cache Storage for offline use,
-   * without holding multiple models in RAM simultaneously.
-   */
   async function preloadAllModels(selectedModelId, onProgress) {
     const ids = Object.keys(MODELS);
-    // Warm up the currently selected model first (also caches ort-wasm-simd-threaded.wasm)
     const primary = getModelInfo(selectedModelId).id;
     await ensureSession(primary, onProgress);
 
@@ -149,7 +156,6 @@
       }
       const resp = await fetch(info.url);
       if (!resp.ok) throw new Error(`下载 ${info.shortName} 失败 (${resp.status})`);
-      // Drain body so Service Worker cache.put() completes cleanly
       await resp.arrayBuffer();
     }
     return ids.length;
@@ -281,10 +287,14 @@
     return union > 0 ? inter / union : 0;
   }
 
-  function nmsBoxes(boxes, iouThresh = 0.45, maxDet = MAX_DETECTIONS) {
+  function nmsBoxes(boxes, iouThresh = 0.45, maxDet = MAX_DETECTIONS, useSanityFilter = true) {
     const sorted = boxes.slice().sort((a, b) => b.conf - a.conf);
-    const kept = [];
+    let kept = [];
     for (const box of sorted) {
+      // Reject non-end-face elongated streaks (side shafts, straps, tags)
+      if (useSanityFilter && Math.max(box.w / box.h, box.h / box.w) > 2.8) {
+        continue;
+      }
       let dup = false;
       for (const k of kept) {
         if (iou(box, k) > iouThresh) {
@@ -293,7 +303,7 @@
         }
         const minSide = Math.min(box.w, box.h, k.w, k.h);
         const dist = Math.hypot(box.cx - k.cx, box.cy - k.cy);
-        if (dist < minSide * 0.46) {
+        if (dist < minSide * 0.45) {
           dup = true;
           break;
         }
@@ -303,6 +313,17 @@
         if (kept.length >= maxDet) break;
       }
     }
+
+    // Reject extreme background size outliers when counting a bundle (>= 12 bars)
+    if (useSanityFilter && kept.length >= 12) {
+      const areas = kept.map(b => b.w * b.h).sort((a, b) => a - b);
+      const med = areas[Math.floor(areas.length / 2)];
+      kept = kept.filter(b => {
+        const a = b.w * b.h;
+        return a >= med * 0.12 && a <= med * 6.5;
+      });
+    }
+
     return kept;
   }
 
@@ -338,7 +359,7 @@
     const results = await session.run(feeds);
     const out = results[sessionMeta.outputName] || results[Object.keys(results)[0]];
     const boxes = parseYoloOutput(out, cropBox, scale, padX, padY, confThresh);
-    return nmsBoxes(boxes, 0.45, MAX_DETECTIONS);
+    return nmsBoxes(boxes, 0.45, MAX_DETECTIONS, true);
   }
 
   async function detectRebarYOLO(image, options) {
@@ -346,10 +367,12 @@
     const opts = options || {};
     const sensitivity = Math.max(15, Math.min(95, Number(opts.sensitivity ?? 58)));
     const denseMode = !!opts.denseMode;
-    const modelId = opts.modelId || DEFAULT_MODEL_ID;
+    const modelId = normalizeModelId(opts.modelId);
     const onProgress = opts.onProgress;
 
-    const confThresh = Math.max(0.10, Math.min(0.60, 0.57 - ((sensitivity - 15) / 80) * 0.50));
+    // Empirically calibrated for YOLO26 V2 multi-spec industrial models:
+    // Default sensitivity 58 => conf 0.25 (lowest MAE across Φ10–Φ28mm!)
+    const confThresh = Math.max(0.10, Math.min(0.58, 0.52 - ((sensitivity - 15) / 80) * 0.50));
     const { session, info } = await ensureSession(modelId, onProgress);
 
     const imgW = image.naturalWidth || image.width;
@@ -389,7 +412,7 @@
           allBoxes.push(b);
         }
       }
-      allBoxes = nmsBoxes(allBoxes, 0.42, MAX_DETECTIONS);
+      allBoxes = nmsBoxes(allBoxes, 0.42, MAX_DETECTIONS, true);
     }
 
     allBoxes = allBoxes.filter(b =>
@@ -418,6 +441,7 @@
     MODELS,
     DEFAULT_MODEL_ID,
     isAvailable,
+    normalizeModelId,
     getModelInfo,
     ensureSession,
     releaseActiveSession,

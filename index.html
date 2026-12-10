@@ -152,24 +152,24 @@
 
             <div class="model-picker" id="yolo-model-picker">
               <div class="model-picker-head">
-                <span>离线 YOLO 模型（按需点选）</span>
+                <span>新一代 YOLO26 工业模型（全规格 Φ10–Φ28）</span>
                 <small>切换自动释放内存</small>
               </div>
-              <div class="model-pills" role="group" aria-label="选择离线 YOLO 模型">
-                <button type="button" class="model-pill" data-yolo="fast640">
-                  <strong>⚡ 极速 640</strong>
-                  <span>10MB · 秒出</span>
+              <div class="model-pills" role="group" aria-label="选择离线 YOLO26 模型">
+                <button type="button" class="model-pill" data-yolo="fast26n">
+                  <strong>⚡ 极速 26n</strong>
+                  <span>9.4MB · 秒出</span>
                 </button>
-                <button type="button" class="model-pill active" data-yolo="hd960">
+                <button type="button" class="model-pill active" data-yolo="hd26n960">
                   <strong>🎯 高密 960</strong>
-                  <span>10MB · 325支</span>
+                  <span>9.6MB · 400支</span>
                 </button>
-                <button type="button" class="model-pill" data-yolo="accS">
-                  <strong>🛡️ 高精 11s</strong>
+                <button type="button" class="model-pill" data-yolo="flagship26s">
+                  <strong>🛡️ 旗舰 26s</strong>
                   <span>36MB · 抗锈</span>
                 </button>
               </div>
-              <p class="model-desc" id="yolo-model-desc">专攻 250–325 支极细螺纹钢，像素 2.25×</p>
+              <p class="model-desc" id="yolo-model-desc">960px 高清全规格（专攻 250–400 支 Φ10/Φ12 细钢筋）</p>
             </div>
 
             <div class="detect-actions">
@@ -199,7 +199,7 @@
               </div>
               <input type="range" id="slider-size" min="0" max="60" value="0">
             </div>
-            <p class="hint">「螺纹 / 圆钢」默认由本机 <strong>YOLO11n 离线神经网络</strong> 识别（突破 300 支限制，断网可用）；如目标捆周围杂物多，先用「框选识别区」框住钢捆再识别效果更佳。</p>
+            <p class="hint">已升级为 <strong>YOLO26 V2 全规格工业模型</strong>（基于 3,295 张多钢厂 Φ10–Φ28mm 实拍与去黑底增强训练，内置异常假框过滤）。若旁边有其他钢捆，先用「框选识别区」只框目标捆可进一步提准。</p>
           </div>
 
           <div class="card">
@@ -250,6 +250,7 @@
         <h2>点数记录</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-summary">📋 复制今日汇总</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-dataset">📤 导出留底样本</button>
           <button type="button" class="btn btn-danger btn-sm" id="btn-clear-history">清空记录</button>
         </div>
       </div>
@@ -315,15 +316,15 @@
 
         <div class="stack">
           <div class="card">
-            <h3>离线 YOLO 三模型管理</h3>
+            <h3>离线 YOLO26 V2 工业三模型</h3>
             <div class="info-box">
-              • <strong>极速 640（10 MB）：</strong>日常 20–220 支，不到 1 秒出结果。<br>
-              • <strong>高密 960（10 MB）：</strong>960px 高清输入，专攻 250–325 支极细螺纹钢。<br>
-              • <strong>高精 11s（36 MB）：</strong>更大网络容量，强抗生锈、暗光阴影与粘连。<br>
+              • <strong>极速 26n（9.4 MB）：</strong>新一代 YOLO26 架构，覆盖 Φ10–Φ28mm 全规格，不到 1 秒出结果。<br>
+              • <strong>高密 960（9.6 MB）：</strong>960px 高清输入，专攻 250–400 支 Φ10/Φ12 极细螺纹钢。<br>
+              • <strong>旗舰 26s（36 MB）：</strong>高容量主干网络，强抗严重生锈、厂房暗光与复杂背景。<br>
               • <strong>内存安全：</strong>切换模型时自动释放旧模型内存，手机同时只占 1 个模型，不卡不闪退。
             </div>
             <div style="display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" id="btn-preload-yolo">📥 一键离线缓存全部 3 套模型</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-preload-yolo">📥 一键离线缓存全部 3 套 YOLO26 模型</button>
               <span class="hint" id="yolo-cache-status" style="margin:0;"></span>
             </div>
           </div>

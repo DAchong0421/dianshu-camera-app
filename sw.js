@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dianshu-camera-pwa-v8';
+const CACHE_NAME = 'dianshu-camera-pwa-v9';
 const ASSETS = [
   './',
   './index.html',
